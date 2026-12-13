@@ -1,10 +1,25 @@
+
 import express from "express";
 
-const app = express();
-app.use(express.json());
+import apiRouter from "./routes/index.js";
+import { requestLogger } from "./middleware/requestLogger.js";
+import { errorHandler } from "./middleware/errorHandler.js";
 
-app.get("/api/system/health", (_req, res) => {
-  res.json({ status: "ok" });
-});
+const app = express();
+
+app.disable("x-powered-by");
+
+// Global middleware
+app.use(requestLogger);
+
+app.use(express.json({
+  limit: "100kb",
+}));
+
+// API routes
+app.use("/api", apiRouter);
+
+// Central error handler
+app.use(errorHandler);
 
 export default app;
