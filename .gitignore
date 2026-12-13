@@ -1,22 +1,62 @@
+
 # Dependencies
 node_modules/
-**/node_modules/
 
 # Build output
 dist/
-**/dist/
+build/
+coverage/
+.vite/
 
-# Environment secrets
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
+!.env.*.example
 
-# SQLite database files
-data/*.db
-data/*.db-wal
-data/*.db-shm
+# SQLite databases
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 
-# Logs
+# Local application data
+/data/*
+!/data/.gitkeep
+
+# Backups
+backups/
+milk-backups/
+
+# Project specifications and reference materials
+/DairyTrack_G6_Handoff/
+/docs/
+/MILK_PROJECT_*
+/DairyTrack_*.zip
+
+# AI development tools
+/.claude/
+/.codex/
+/.agent/
+/.agents/
+/Pasted text*.txt
+
+# Editor configuration
+.vscode/
+.idea/
+*.swp
+
+# Logs and temporary files
 *.log
+*.tmp
+npm-debug.log*
+
+# Operating system files
+.DS_Store
+Thumbs.db

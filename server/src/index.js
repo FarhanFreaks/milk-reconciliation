@@ -1,18 +1,19 @@
-import express from "express";
-import db from "./db.js";
 
-const app = express();
-const PORT = 3000;
+import app from "./app.js";
+import { config } from "./config/index.js";
+import { initializeDatabase } from "./db.js";
 
-app.use(express.json());
+try {
+  const db = initializeDatabase();
 
-app.get("/api/system/health", (req, res) => {
-  res.json({
-    status: "ok",
-    message: "Milk Reconciliation API is running"
+  app.locals.db = db;
+
+  const server = app.listen(config.port, () => {
+    console.log(
+      `Server running at http://localhost:${server.address().port}`
+    );
   });
-});
-
-app.listen(PORT, () => {
-  console.log(`Server running at http://localhost:${PORT}`);
-});
+} catch (error) {
+  console.error("Server startup failed:", error.message);
+  process.exit(1);
+}

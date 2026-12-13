@@ -1,18 +1,18 @@
-import Database from "better-sqlite3";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const currentDir = path.dirname(fileURLToPath(import.meta.url));
+import { openDatabase } from "./db/connection.js";
+import { runMigrations } from "./db/migrate.js";
 
-const dbPath = path.resolve(currentDir, "../../data/milk.db");
+export function initializeDatabase() {
+  const db = openDatabase();
 
-const db = new Database(dbPath);
+  try {
+    runMigrations(db);
 
-db.pragma("foreign_keys = ON");
-db.pragma("journal_mode = WAL");
+    console.log("SQLite database initialized successfully");
 
-db.prepare("SELECT 1").get();
-
-console.log("SQLite database connected successfully");
-
-export default db;
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}

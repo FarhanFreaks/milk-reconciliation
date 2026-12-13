@@ -5,8 +5,14 @@ function App() {
 
   useEffect(() => {
     fetch("/api/system/health")
-      .then((response) => response.json())
-      .then((data) => setStatus(data.message))
+      .then((response) => {
+        if (!response.ok) throw new Error("Health request failed");
+        return response.json();
+      })
+      .then(({ status }) => {
+        if (status !== "ok") throw new Error("Unexpected health response");
+        setStatus("Connected");
+      })
       .catch(() => setStatus("Backend connection failed"));
   }, []);
 
@@ -14,7 +20,7 @@ function App() {
     <main>
       <h1>Milk Reconciliation System</h1>
       <p>Daily Delivery and Return Management</p>
-      <h3>Backend Status: {status}</h3>
+      <p role="status">Backend status: {status}</p>
     </main>
   );
 }

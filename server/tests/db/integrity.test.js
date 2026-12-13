@@ -1,0 +1,59 @@
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { openDatabase } from "../../src/db/connection.js";
+import { runIntegrityChecks } from "../../src/db/integrity.js";
+
+test("IC-01 detects corrupted round totals", () => {
+  const directory = mkdtempSync(
+    path.join(tmpdir(), "dairytrack-")
+  );
+
+  let source;
+  let copy;
+
+  try {
+    source = openDatabase();
+
+    const copyPath = path.join(directory, "copy.db");
+
+    source.prepare("VACUUM INTO ?").run(copyPath);
+
+    copy = openDatabase(copyPath);
+
+    assert.equal(runIntegrityChecks(copy).ok, true);
+
+    const result = copy.prepare(`
+      UPDATE daily_rounds
+      SET total_undelivered_ml = total_undelivered_ml + 1
+      WHERE id = (
+        SELECT MIN(id) FROM daily_rounds
+      )
+    `).run();
+
+    assert.equal(result.changes, 1);
+
+    const report = runIntegrityChecks(copy);
+
+    const check = report.checks.find(
+      item => item.id === "IC-01"
+    );
+
+    assert.equal(report.ok, false);
+    assert.equal(check.passed, false);
+    assert.equal(check.failingCount, 1);
+
+  } finally {
+    copy?.close();
+    source?.close();
+
+    rmSync(directory, {
+      recursive: true,
+      force: true,
+    });
+  }
+});
