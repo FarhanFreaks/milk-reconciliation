@@ -1,6 +1,8 @@
 // DairyTrack STEP-008: synthetic packet-mode development fixture (§26.5).
 // Run with explicit DB_PATH. Never seed or reset the real database.
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runIntegrityChecks } from '../src/db/integrity.js';
 import { existsSync, lstatSync } from 'node:fs';
 import { config } from '../src/config/index.js';
 import { openDatabase } from '../src/db/connection.js';
@@ -40,14 +42,20 @@ const decemberAbsences = {C02:{D:1},C03:{F165:5},C05:{GM:1},C08:{D:2}};
 const sumMl = mix => Object.entries(mix).reduce((sum,[key,count]) => sum + catalogue[key][1]*count,0);
 const tables = ['users','territories','territory_assignments','customers','customer_territory_history','customer_active_periods','customer_quantity_history','customer_quantity_packets','daily_rounds','daily_round_customers','daily_round_customer_packets','daily_customer_entries','daily_absence_packets','daily_extra_sale_items','daily_return_items','sessions'];
 
-function seedDemo(db) {
+// scope=null is used only by tests of the historical v2 schema.
+export function seedDemo(db, scope=null, fixtureGroups=groups, includeOwner=true, usernamePrefix='') {
   // The script uses no hard-coded database IDs: resolve catalogue and inserted IDs.
   const presets = Object.fromEntries(Object.entries(catalogue).map(([key,[name,size]]) => {
-    const row = db.prepare('SELECT id, product_name, pack_size_ml FROM return_product_presets WHERE product_name = ? COLLATE NOCASE AND pack_size_ml = ? AND active = 1 AND retired_at IS NULL').get(name,size);
+    const row = db.prepare('SELECT id, product_name, pack_size_ml FROM return_product_presets WHERE product_name = ? COLLATE NOCASE AND pack_size_ml = ? AND active = 1 AND retired_at IS NULL'+(scope?' AND workspace_id=?':'')).get(name,size,...(scope?[scope.workspaceId]:[]));
     if (!row) throw new Error(`Missing active catalogue preset: ${name} ${size}`);
     return [key,row];
   }));
   const insert = (table,row) => {
+    if (scope) {
+      row={workspace_id:scope.workspaceId,...row};
+      if (['territories','territory_assignments','daily_rounds'].includes(table)) row.booth_id=scope.boothId;
+      if (table==='users') row.booth_id=row.role==='owner'?null:scope.boothId;
+    }
     const keys = Object.keys(row);
     return Number(db.prepare(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(()=>'?').join(',')})`).run(...Object.values(row)).lastInsertRowid);
   };
@@ -58,10 +66,10 @@ function seedDemo(db) {
     }
   };
   const account = (username,display_name,role) => insert('users',{
-    username,display_name,role,password_hash:'DISABLED_UNTIL_STEP_011',must_change_password:1,created_at:stamp(start),updated_at:stamp(start),
+    username:usernamePrefix+username,display_name,role,password_hash:'DISABLED_UNTIL_STEP_011',must_change_password:1,created_at:stamp(start),updated_at:stamp(start),
   });
-  account('owner','Owner','owner');
-  for (const [name,username,display,customers] of groups) {
+  if(includeOwner) account('owner','Owner','owner');
+  for (const [name,username,display,customers] of fixtureGroups) {
     const user = account(username,display,'lineman');
     const territory = insert('territories',{name,created_at:stamp(start),updated_at:stamp(start)});
     insert('territory_assignments',{territory_id:territory,lineman_user_id:user,effective_from:start,created_at:stamp(start)});
@@ -120,16 +128,36 @@ function seedDemo(db) {
       }
     }
     for (let day=1;day<=30;day++) round(`2026-11-${String(day).padStart(2,'0')}`,novemberAbsences[day]||{});
-    if (username==='lineman1') round('2026-12-06',decemberAbsences,{D:1,GM:1},{D:2,F165:4});
+    if (username==='lineman1' && fixtureGroups===groups) round('2026-12-06',decemberAbsences,{D:1,GM:1},{D:2,F165:4});
+    if (username==='lineman1' && fixtureGroups!==groups) round('2026-12-06',{});
     if (username==='lineman2') round('2026-12-06',{});
   }
   if(db.pragma('foreign_key_check').length || db.pragma('integrity_check',{simple:true})!=='ok') throw new Error('Seed integrity failure');
 }
 
+export function seedTenantDemo(db) {
+  const now=stamp(start);
+  const ws=db.prepare('INSERT INTO workspaces(name,created_at,updated_at) VALUES(?,?,?)');
+  const booth=db.prepare('INSERT INTO booths(workspace_id,name,created_at,updated_at) VALUES(?,?,?,?)');
+  const preset=db.prepare('INSERT INTO return_product_presets(workspace_id,product_name,pack_size_ml,sort_order,created_at) VALUES(?,?,?,?,?)');
+  const extraGroups=[['North Street','lineman1','Deliveryman One',[['X01','Demo Customer',{GM:1}]]]];
+  for(const business of ['A','B']) {
+    const workspaceId=Number(ws.run(`Demo Workspace ${business}`,now,now).lastInsertRowid);
+    Object.values(catalogue).forEach(([name,size],i)=>preset.run(workspaceId,name,size,(i+1)*10,now));
+    for(const number of [1,2]) {
+      const boothId=Number(booth.run(workspaceId,`Booth ${number}`,now,now).lastInsertRowid);
+      const main=business==='A' && number===1;
+      seedDemo(db,{workspaceId,boothId},main?groups:extraGroups,number===1,main?'':`${business.toLowerCase()}${number}-`);
+    }
+  }
+  const report=runIntegrityChecks(db);
+  if(!report.ok) throw new Error('Tenant seed integrity: '+report.checks.filter(c=>!c.passed).map(c=>c.id).join(','));
+}
+
 function report(db) {
   console.table(Object.fromEntries(['users','territories','customers','return_product_presets','daily_rounds'].map(t=>[t,db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n])));
-  console.table(db.prepare(`SELECT t.name,r.allocated_ml,r.total_undelivered_ml,r.extra_sales_ml,r.expected_return_ml,r.actual_return_ml,r.difference_ml FROM daily_rounds r JOIN territories t ON t.id=r.territory_id WHERE delivery_date='2026-12-06' ORDER BY t.id`).all());
-  console.table(db.prepare(`SELECT COUNT(CASE WHEN e.absence_type='full' THEN 1 END) AS full_days, SUM(CASE WHEN e.absence_type='full' THEN e.undelivered_ml ELSE 0 END) AS full_ml, SUM(CASE WHEN e.absence_type='partial' THEN e.undelivered_ml ELSE 0 END) AS partial_ml, COUNT(DISTINCT e.customer_id) AS customers FROM daily_customer_entries e JOIN daily_rounds r ON r.id=e.daily_round_id WHERE r.delivery_date BETWEEN '2026-11-01' AND '2026-11-30' AND r.status='submitted'`).all());
+  console.table(db.prepare(`SELECT t.name,r.allocated_ml,r.total_undelivered_ml,r.extra_sales_ml,r.expected_return_ml,r.actual_return_ml,r.difference_ml FROM daily_rounds r JOIN territories t ON t.id=r.territory_id WHERE delivery_date='2026-12-06' AND r.booth_id=(SELECT MIN(id) FROM booths) ORDER BY t.id`).all());
+  console.table(db.prepare(`SELECT COUNT(CASE WHEN e.absence_type='full' THEN 1 END) AS full_days, SUM(CASE WHEN e.absence_type='full' THEN e.undelivered_ml ELSE 0 END) AS full_ml, SUM(CASE WHEN e.absence_type='partial' THEN e.undelivered_ml ELSE 0 END) AS partial_ml, COUNT(DISTINCT e.customer_id) AS customers FROM daily_customer_entries e JOIN daily_rounds r ON r.id=e.daily_round_id WHERE r.delivery_date BETWEEN '2026-11-01' AND '2026-11-30' AND r.status='submitted' AND r.booth_id=(SELECT MIN(id) FROM booths)`).all());
 }
 
 function main() {
@@ -140,14 +168,16 @@ function main() {
   try {
     // Refuse before migration when existing application data is present.
     const present = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name);
-    if(tables.some(t=>present.includes(t)&&db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get())) throw new Error('Seed refused: database already contains application data. Nothing erased. Choose a fresh dev database for another fixture.');
-    runMigrations(db);
+    if([...tables,'workspaces','booths'].some(t=>present.includes(t)&&db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get())) throw new Error('Seed refused: database already contains application data. Nothing erased. Choose a fresh dev database for another fixture.');
+    runMigrations(db,{allowTenantMigration:true});
     withTransaction(db,()=>{
-      if(tables.some(t=>db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get())) throw new Error('Seed refused: database no longer empty.');
-      seedDemo(db);
+      if([...tables,'workspaces','booths','return_product_presets'].some(t=>db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get())) throw new Error('Seed refused: database no longer empty.');
+      seedTenantDemo(db);
     });
     console.log('Development fixture created. Passwords disabled until STEP-011.');
     report(db);
   } finally {db.close();}
 }
-try { main(); } catch(error) { console.error(error.message); process.exitCode=1; }
+if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  try { main(); } catch(error) { console.error(error.message); process.exitCode=1; }
+}
