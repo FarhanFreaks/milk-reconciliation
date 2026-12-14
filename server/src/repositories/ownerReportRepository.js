@@ -16,7 +16,7 @@ export class OwnerReportRepository {
   rounds(from, to, territoryId) {
     return this.db.prepare(`
       SELECT round.*, territory.name AS territory_name,
-             deliveryman.display_name AS lineman_name,
+             deliveryman.display_name AS lineman_name, deliveryman.username AS lineman_username,
              actor.display_name AS submitted_by_name, actor.role AS submitted_by_role
       FROM daily_rounds round
       JOIN territories territory ON territory.workspace_id = round.workspace_id
@@ -33,7 +33,7 @@ export class OwnerReportRepository {
   assignments(from, to, territoryId) {
     return this.db.prepare(`
       SELECT assignment.territory_id, assignment.effective_from, assignment.effective_to,
-             account.display_name AS lineman_name, account.active AS lineman_active
+             account.display_name AS lineman_name, account.username AS lineman_username, account.active AS lineman_active
       FROM territory_assignments assignment
       JOIN users account ON account.workspace_id = assignment.workspace_id
         AND account.booth_id = assignment.booth_id AND account.id = assignment.lineman_user_id
@@ -68,8 +68,12 @@ export class OwnerReportRepository {
       WHERE round.workspace_id = ? AND round.booth_id = ? AND round.status = 'submitted'
         AND round.delivery_date BETWEEN ? AND ? AND (? IS NULL OR round.territory_id = ?)
         AND round.total_undelivered_ml IS NOT (
-          SELECT COALESCE(SUM(entry.undelivered_ml), 0) FROM daily_customer_entries entry
-          WHERE entry.workspace_id = round.workspace_id AND entry.daily_round_id = round.id
+          -- Round IDs are globally unique. Seek by round, then filter by tenant.
+          -- A workspace predicate in WHERE can scan the tenant once per round.
+          SELECT COALESCE(SUM(entry.undelivered_ml)
+            FILTER (WHERE entry.workspace_id = round.workspace_id), 0)
+          FROM daily_customer_entries entry
+          WHERE entry.daily_round_id = round.id
         ) LIMIT 1
     `).get(...this.args, from, to, territoryId, territoryId));
   }

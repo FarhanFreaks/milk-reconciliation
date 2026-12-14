@@ -29,7 +29,7 @@ function migrateLegacy(db, backupDir) {
   runMigrations(db,{targetVersion:2,backupDir});
   withTransaction(db,()=>seedDemo(db));
 }
-const migrate = (db,backupDir) => runMigrations(db,{backupDir,allowTenantMigration:true,legacyScope});
+const migrate = (db,backupDir) => runMigrations(db,{targetVersion:3,backupDir,allowTenantMigration:true,legacyScope});
 
 test('003 migrates 92 synthetic rounds with exact old column values, revokes sessions, verifies backup and is repeatable', t=>{
   const {db,backupDir}=temporary(t);

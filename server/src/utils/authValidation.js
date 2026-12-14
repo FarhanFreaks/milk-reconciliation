@@ -14,9 +14,17 @@ export function text(value, label, min, max, trim = true) {
   return result;
 }
 export function positiveId(value) {
-  if (!/^[1-9]\d*$/.test(String(value)) || !Number.isSafeInteger(Number(value)))
-    throw invalid('Invalid resource ID.');
-  return Number(value);
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value < 1) throw invalid('Invalid resource ID.');
+    return value;
+  }
+  if (typeof value === 'string') {
+    if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
+      throw invalid('Invalid resource ID.');
+    }
+    return Number(value);
+  }
+  throw invalid('Invalid resource ID.');
 }
 export function dateOnly(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||

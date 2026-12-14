@@ -177,3 +177,45 @@ test('Same-day transfer refreshes both draft rosters and keeps the customer ID',
   assert.equal(otherService.list({ search: 'Murugan' })[0].id, customer.id);
   healthy(db);
 });
+
+test('Registration replay survives preset changes and preserves exactly one set of dependent rows', t => {
+  const { db, service, registration, gm, territory } = setup(t);
+  const user = db.prepare("SELECT id FROM users WHERE role = 'owner' AND workspace_id = ?").get(gm.workspace_id);
+  const options = { userId: user.id, idempotencyKey: 'registration-attempt-1' };
+  const draft = makeDraft(db, territory);
+  const original = draft();
+  const created = service.create(registration, options);
+  const after = draft();
+  assert.equal(after.allocated_ml, original.allocated_ml + 500);
+  db.prepare('UPDATE return_product_presets SET active = 0 WHERE id = ?').run(gm.id);
+  assert.deepEqual(service.create(registration, options), created);
+  assert.throws(() => service.create({ ...registration, name: 'Different' }, options), errorCode('CONFLICT_DUPLICATE'));
+  assert.deepEqual(draft(), after);
+  assert.equal(service.list({ search: registration.name }).length, 1);
+  assert.equal(service.history(created.id).servicePeriods.length, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM customer_territory_history WHERE customer_id = ?').get(created.id).n, 1);
+  const history = service.quantityHistory(created.id);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].packetItems.length, 1);
+});
+
+test('A stale customer edit cannot append a requirement or change service or territory', t => {
+  const { service, otherTerritory, registration, db } = setup(t);
+  const { id, rowVersion } = service.create(registration);
+  const updated = service.changeQuantity(id, {
+    effectiveFrom: '2026-12-15', packetItems: registration.packetItems, rowVersion,
+  });
+  const conflict = errorCode('VERSION_CONFLICT');
+  assert.throws(() => service.changeQuantity(id, {
+    effectiveFrom: '2026-12-16', packetItems: registration.packetItems, rowVersion,
+  }), conflict);
+  assert.throws(() => service.deactivate(id, { lastDeliveryDate: '2026-12-15', confirm: true, rowVersion }), conflict);
+  assert.throws(() => service.transfer(id, {
+    effectiveFrom: '2026-12-16', toTerritoryId: otherTerritory.id, confirm: true, rowVersion,
+  }), conflict);
+  assert.throws(() => service.update(id, { phone: null, rowVersion }), conflict);
+  assert.equal(service.history(id).servicePeriods[0].activeUntil, null);
+  assert.equal(service.history(id).scheduledMembership, null);
+  assert.deepEqual(service.quantityHistory(id), updated);
+  healthy(db);
+});

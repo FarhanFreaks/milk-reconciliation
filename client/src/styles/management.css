@@ -1,0 +1,35 @@
+/* Reuse the shared Arctic Ice tokens. Visual parity is reviewed in Batch 6D. */
+.management-page { gap: 20px; }
+.management-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.management-filters .field { flex: 1 1 160px; }
+.management-directory { padding: 0; overflow: hidden; }
+.management-row { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); align-items: center; gap: 12px; padding: 16px; border-bottom: 1px solid rgb(var(--dt-soft-border)); }
+.management-row:last-child { border-bottom: 0; }
+.management-head { background: rgb(var(--dt-surface-secondary)); font-size: 13px; font-weight: 700; }
+.management-cell { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.management-cell .actions { gap: 6px; }
+.management-cell button, .management-cell .button { font-size: 13px; padding: 8px 10px; }
+.management-mobile-label { display: none; }
+.management-status { display: inline-flex; align-items: center; font-size: 13px; padding: 4px 10px; border-radius: 999px; background: rgb(var(--dt-surface-inset)); color: rgb(var(--dt-on-surface-muted)); }
+.management-status.is-active { background: rgb(var(--dt-success-container)); color: rgb(var(--dt-on-success-container)); }
+.management-quantity { font-size: 32px; font-weight: 700; }
+.packet-summary { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; font-size: 13px; color: rgb(var(--dt-on-surface-muted)); }
+.packet-choice { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: center; gap: 12px; }
+.packet-choice input { width: 100%; padding: 8px; }
+.check-field { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.check-field input { width: 22px; height: 22px; min-height: 22px; flex: 0 0 22px; accent-color: rgb(var(--dt-primary)); }
+.editor-actions { justify-content: flex-end; }
+.customer-mobile-filters { display: none; }
+@media (max-width: 900px) {
+  .management-head { display: none; }
+  .management-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .management-cell:first-child, .management-cell:last-child { grid-column: 1 / -1; }
+  .management-mobile-label { display: block; margin-bottom: 4px; font-size: 12px; color: rgb(var(--dt-on-surface-muted)); }
+  .management-cell .actions { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  .customer-desktop-filters { display: none; }
+  .customer-mobile-filters { display: flex; }
+  .editor-actions button { flex: 1 1 0; }
+}
+@media print { .management-filters { display: none; } }

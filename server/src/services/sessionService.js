@@ -5,6 +5,7 @@ import { UserRepository,enabled } from '../repositories/userRepository.js';
 export const COOKIE='dairytrack.sid';
 const digest=token=>createHash('sha256').update(token).digest('hex');
 export const validToken=token=>typeof token==='string'&&/^[a-f0-9]{64}$/.test(token);
+export const sessionDigest=token=>validToken(token)?digest(token):null;
 export function readToken(req) {
  const parts=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(COOKIE+'='));
  return parts.length===1&&validToken(parts[0].slice(COOKIE.length+1))?parts[0].slice(COOKIE.length+1):null;

@@ -16,7 +16,10 @@ router.get('/customers', read, (req, res) => {
 });
 
 router.post('/customers', write, (req, res) => {
-  res.status(201).json(service(req).create(req.body));
+  res.status(201).json(service(req).create(req.body, {
+    userId: req.user.id,
+    idempotencyKey: req.get('Idempotency-Key'),
+  }));
 });
 
 router.patch('/customers/:id', write, (req, res) => {

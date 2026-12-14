@@ -57,6 +57,13 @@ export function expectedPackets(entries, extraSaleItems) {
   return [...pool.values()].sort((a, b) => a.presetId - b.presetId);
 }
 
+// expectedPackets returns counts ordered by preset ID, or null for an invalid sale.
+export function sameExpectedPackets(first, second) {
+  if (first === null || second === null) return first === second;
+  return first.length === second.length && first.every((packet, index) =>
+    packet.presetId === second[index].presetId && packet.quantityCount === second[index].quantityCount);
+}
+
 export class RoundPacketService {
   constructor(db, repository, round, { historicalCorrection = false } = {}) {
     this.db = db;

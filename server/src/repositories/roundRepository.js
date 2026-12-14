@@ -69,6 +69,24 @@ export class RoundRepository {
     `).all(...this.childArgs(round), customerId);
   }
 
+  allRegularPackets(round) {
+    const grouped = new Map();
+    const rows = this.db.prepare(`
+      SELECT customer_id, product_preset_id AS presetId, product_name_snapshot AS productName,
+        unit_volume_ml AS unitVolumeMl, quantity_count AS quantityCount,
+        unit_volume_ml * quantity_count AS lineTotalMl
+      FROM daily_round_customer_packets
+      WHERE workspace_id = ? AND daily_round_id = ?
+      ORDER BY customer_id, product_preset_id
+    `).all(...this.childArgs(round));
+    for (const row of rows) {
+      const { customer_id: customerId, ...packet } = row;
+      if (!grouped.has(customerId)) grouped.set(customerId, []);
+      grouped.get(customerId).push(packet);
+    }
+    return grouped;
+  }
+
   absences(round) {
     return this.db.prepare(`
       SELECT entry.*, customer.name
@@ -97,6 +115,32 @@ export class RoundRepository {
         AND absence.customer_id = ?
       ORDER BY absence.product_preset_id
     `).all(...this.childArgs(round), customerId);
+  }
+
+  allAbsencePackets(round) {
+    const grouped = new Map();
+    const rows = this.db.prepare(`
+      SELECT absence.customer_id,
+        absence.product_preset_id AS presetId,
+        snapshot.product_name_snapshot AS productName,
+        snapshot.unit_volume_ml AS unitVolumeMl,
+        absence.quantity_count AS quantityCount,
+        absence.quantity_count * snapshot.unit_volume_ml AS lineTotalMl
+      FROM daily_absence_packets absence
+      JOIN daily_round_customer_packets snapshot
+        ON snapshot.workspace_id = absence.workspace_id
+        AND snapshot.daily_round_id = absence.daily_round_id
+        AND snapshot.customer_id = absence.customer_id
+        AND snapshot.product_preset_id = absence.product_preset_id
+      WHERE absence.workspace_id = ? AND absence.daily_round_id = ?
+      ORDER BY absence.customer_id, absence.product_preset_id
+    `).all(...this.childArgs(round));
+    for (const row of rows) {
+      const { customer_id: customerId, ...packet } = row;
+      if (!grouped.has(customerId)) grouped.set(customerId, []);
+      grouped.get(customerId).push(packet);
+    }
+    return grouped;
   }
 
   extraSales(round) {

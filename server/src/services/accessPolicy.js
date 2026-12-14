@@ -30,9 +30,10 @@ export class AccessPolicy {
  // Historical deliveryman access is based on original round responsibility, not current assignment.
  historicalRound(user,scope,roundId){
   const ctx=user.role==='owner'?scope:{workspaceId:user.workspaceId,boothId:user.boothId};
-  if(!ctx||ctx.workspaceId!==user.workspaceId)throw notFound();
+  if(!ctx||ctx.workspaceId!==user.workspaceId||!ctx.boothId)throw notFound();
   const round=this.assignments.findRound(ctx.workspaceId,ctx.boothId,positiveId(roundId));
-  if(!round||(user.role==='lineman'&&round.lineman_user_id!==user.id))throw notFound();
+  if(!round)throw notFound();
+  if(user.role==='lineman'&&round.lineman_user_id!==user.id)throw forbiddenTerritory();
   return round;
  }
 }

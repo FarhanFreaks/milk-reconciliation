@@ -7,7 +7,6 @@ export const config={
  dbPath:path.resolve(root,process.env.DB_PATH||'data/milk.db'),
  backupDir:path.resolve(root,process.env.BACKUP_DIR||'../milk-backups'),
  businessTimeZone:process.env.BUSINESS_TZ||'Asia/Kolkata',
- sessionSecret:process.env.SESSION_SECRET,
  ownerIdleMs:hours('OWNER_IDLE_HOURS',8),
  linemanIdleMs:hours('LINEMAN_IDLE_HOURS',12),
 };

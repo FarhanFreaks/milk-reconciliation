@@ -128,6 +128,9 @@ test('Reopen excludes round from totals; historical correction keeps original su
   assert.equal(december.rows.length, 0);
   assert.throws(() => corrections.correct(round.id, { rowVersion: round.row_version, confirm: true }), errorCode('VERSION_CONFLICT'));
   assert.throws(() => corrections.correct(round.id, { rowVersion: reopened.round.rowVersion, confirm: true, entries: [] }), ruleCode('EXTRA_SALE_EXCEEDS_UNDELIVERED'));
+  assert.throws(() => corrections.correct(round.id, {
+    rowVersion: reopened.round.rowVersion, confirm: true, entries: [], extraSaleItems: [],
+  }), ruleCode('RETURN_RECHECK_REQUIRED'));
   assert.equal(corrections.byId(round.id).round.rowVersion, reopened.round.rowVersion);
   const returns = [{ presetId: original.returnItems[0].presetId, quantityCount: 1 }];
   const corrected = corrections.correct(round.id, { rowVersion: reopened.round.rowVersion, confirm: true, returnItems: returns });

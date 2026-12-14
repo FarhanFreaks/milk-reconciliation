@@ -16,4 +16,19 @@ export class WorkspaceRepository {
   }).immediate();
  }
  findBooth(workspaceId,boothId) {return this.db.prepare('SELECT id,name,active FROM booths WHERE workspace_id=? AND id=?').get(workspaceId,boothId);}
+ listBooths(workspaceId) {
+  return this.db.prepare('SELECT id,name,active FROM booths WHERE workspace_id=? ORDER BY name COLLATE NOCASE,id').all(workspaceId);
+ }
+ findActiveBooth(workspaceId,boothId) {
+  return this.db.prepare('SELECT id,name,active FROM booths WHERE workspace_id=? AND id=? AND active=1').get(workspaceId,boothId);
+ }
+ boothNameExists(workspaceId,name,excludeId=0) {
+  return Boolean(this.db.prepare('SELECT 1 FROM booths WHERE workspace_id=? AND name=? COLLATE NOCASE AND id<>?').get(workspaceId,name,excludeId));
+ }
+ insertBooth(workspaceId,name,stamp) {
+  return Number(this.db.prepare('INSERT INTO booths(workspace_id,name,created_at,updated_at) VALUES(?,?,?,?)').run(workspaceId,name,stamp,stamp).lastInsertRowid);
+ }
+ updateBoothName(workspaceId,boothId,name,stamp) {
+  return this.db.prepare('UPDATE booths SET name=?,updated_at=? WHERE workspace_id=? AND id=? AND active=1').run(name,stamp,workspaceId,boothId).changes===1;
+ }
 }

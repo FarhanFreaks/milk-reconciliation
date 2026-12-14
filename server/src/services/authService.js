@@ -7,8 +7,8 @@ import { hashPassword,verifyPassword,validatePassword } from './passwordService.
 const DUMMY='scrypt:'+ '00'.repeat(16)+':'+ '00'.repeat(64);
 const validHash=h=>typeof h==='string'&&/^scrypt:[0-9a-f]{32}:[0-9a-f]{128}$/.test(h);
 const wrong=()=>new AppError('AUTH_INVALID_CREDENTIALS',401,'Invalid username or password.');
-const throttled=()=>new AppError('AUTH_THROTTLED',429,'Too many attempts. Try again later.');
 const limit=5, lockMs=5*60000;
+const throttled=()=>new AppError('AUTH_THROTTLED',429,'Too many attempts. Wait up to 5 minutes before trying again.',{retryAfterSeconds:Math.ceil(lockMs/1000)});
 let expensiveInFlight=0;
 const byIp=new Map();
 async function boundedScrypt(ip,fn){

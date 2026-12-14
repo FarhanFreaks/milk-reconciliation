@@ -1,0 +1,23 @@
+/* Functional Arctic Ice components; final visual parity belongs to Batch 6D. */
+.round-stepper { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.round-stepper a { min-height: 44px; display: grid; place-items: center; text-align: center; padding: 8px; border: 1px solid rgb(var(--dt-soft-border)); border-radius: 8px; text-decoration: none; font-size: 13px; color: inherit; background: rgb(var(--dt-surface-card)); }
+.round-stepper .selected { background: rgb(var(--dt-primary)); color: rgb(var(--dt-on-primary)); }
+.round-customer { display: flex; flex-direction: column; gap: 12px; border: 1px solid rgb(var(--dt-soft-border)); border-radius: 12px; padding: 14px; }
+.packet-limit { display: block; }
+.round-footer { position: sticky; bottom: 0; background: rgb(var(--dt-surface-card)); padding: 12px 0 max(12px, env(safe-area-inset-bottom)); border-top: 1px solid rgb(var(--dt-soft-border)); justify-content: flex-end; }
+.round-footer > span { margin-right: auto; }
+.operations-page textarea { font: inherit; color: inherit; background: rgb(var(--dt-surface-inset)); border: 1px solid rgb(var(--dt-strong-outline)); border-radius: 8px; min-height: 88px; padding: 10px; resize: vertical; }
+.operations-page table { width: 100%; border-collapse: collapse; }
+.correction-comparison th, .correction-comparison td { padding: 10px 6px; border-bottom: 1px solid rgb(var(--dt-soft-border)); text-align: left; font-size: 14px; }
+.operations-page .mobile-filters { display: none; }
+.operations-page details > summary { cursor: pointer; }
+.operations-page .round-totals { padding: 0; }
+@media (max-width: 700px) {
+  .operations-page .mobile-filters { display: inline-flex; }
+  .round-footer .primary { flex: 1; }
+  .round-stepper a { font-size: 12px; padding: 4px; }
+}
+@media print { .operations-page .no-print, .operations-page .desktop-filters, .operations-page .mobile-filters, .round-stepper { display: none !important; } }
+
+.print-report { display: none; }
+@media print { .print-report { display: block; } .print-report th, .print-report td { border-bottom: 1px solid #ccc; padding: 6px; text-align: left; } .print-report small { display: block; } }

@@ -1,5 +1,5 @@
 import { DailyRoundService } from './dailyRoundService.js';
-import { RoundPacketService, expectedPackets, totalMl } from './roundPacketService.js';
+import { RoundPacketService, expectedPackets, sameExpectedPackets, totalMl } from './roundPacketService.js';
 import { AccessPolicy, notFound } from './accessPolicy.js';
 import { withTransaction } from '../db/transaction.js';
 import { AppError } from '../utils/errors.js';
@@ -89,6 +89,13 @@ export class OwnerCorrectionService extends DailyRoundService {
     proposal.extraSales = packets.validateExtraSales(selections(proposal.extraSales), proposal.entries);
     const expected = expectedPackets(proposal.entries, proposal.extraSales);
     if (expected === null) throw rule('EXTRA_SALE_EXCEEDS_UNDELIVERED', 'Correct extra sales before confirming.');
+    if ((Object.hasOwn(body, 'entries') || Object.hasOwn(body, 'extraSaleItems')) &&
+        !Object.hasOwn(body, 'returnItems') && body.returnEntered !== true) {
+      const previous = expectedPackets(packets.currentEntries(), this.repository.extraSales(round));
+      if (!sameExpectedPackets(previous, expected)) {
+        throw rule('RETURN_RECHECK_REQUIRED', 'Reconfirm actual returned milk before submitting.');
+      }
+    }
     return {
       undeliveredMl: totalMl(proposal.entries.flatMap(entry => entry.packetItems)),
       extraSalesMl: totalMl(proposal.extraSales),
@@ -138,7 +145,7 @@ export class OwnerCorrectionService extends DailyRoundService {
       const updated = this.db.prepare(`
         UPDATE daily_rounds
         SET status = 'submitted', total_undelivered_ml = ?, extra_sales_ml = ?, extra_sales_note = ?,
-            expected_return_ml = ?, return_entered = 1, actual_return_ml = ?, difference_ml = ?,
+            expected_return_ml = ?, return_entered = 1, return_recheck_required = 0, actual_return_ml = ?, difference_ml = ?,
             reconciliation_status = ?, corrected_by_user_id = ?, corrected_at = ?,
             updated_at = ?, row_version = row_version + 1
         WHERE workspace_id = ? AND booth_id = ? AND id = ? AND row_version = ? AND status = 'reopened'

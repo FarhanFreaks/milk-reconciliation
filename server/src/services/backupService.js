@@ -1,76 +1,96 @@
+import { chmodSync, mkdirSync, readdirSync, statSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import Database from 'better-sqlite3';
 
-import { mkdirSync, statSync, realpathSync, rmSync } from "node:fs";
-import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
-import Database from "better-sqlite3";
+import { config } from '../config/index.js';
+import { businessDate } from '../utils/authValidation.js';
 
-import { config } from "../config/index.js";
+const projectRoot = realpathSync(fileURLToPath(new URL('../../../', import.meta.url)));
+const autoPattern = /^auto-[a-f0-9]{16}-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[a-f0-9-]{36}\.db$/;
 
-const projectRoot = fileURLToPath(
-  new URL("../../../", import.meta.url)
-);
-
-function isInside(parent, child) {
-  const relative = path.relative(parent, child);
-
-  return relative === "" ||
-    (!relative.startsWith(`..${path.sep}`) &&
-      relative !== ".." &&
-      !path.isAbsolute(relative));
+export function prepareBackupDirectory(directory) {
+  const backupDir = path.resolve(directory);
+  mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+  const relative = path.relative(projectRoot, realpathSync(backupDir));
+  if (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+    throw new Error('Backup directory must be outside the project');
+  }
+  return backupDir;
 }
 
-export function createBackup(db) {
-  const backupDir = path.resolve(config.backupDir);
+// A shared operator directory may contain backups for other databases.
+function automaticPrefix(db) {
+  const id = createHash('sha256').update(realpathSync(db.name)).digest('hex').slice(0, 16);
+  return `auto-${id}-`;
+}
 
-  if (isInside(projectRoot, backupDir)) {
-    throw new Error("Backup directory must be outside the project");
-  }
+function automaticFiles(backupDir, prefix) {
+  return readdirSync(backupDir, { withFileTypes: true })
+    .filter(file => file.isFile() && file.name.startsWith(prefix) && autoPattern.test(file.name))
+    .map(file => file.name).sort().reverse();
+}
 
-  mkdirSync(backupDir, { recursive: true });
-
-  if (isInside(realpathSync(projectRoot), realpathSync(backupDir))) {
-    throw new Error("Invalid backup directory");
-  }
-
-  const createdAt = new Date().toISOString();
-  const timestamp = createdAt.replace(/[:.]/g, "-");
-
-  const fileName =
-    `manual-${timestamp}-${randomUUID()}.db`;
-
-  const backupPath = path.join(backupDir, fileName);
-
+function verifySnapshot(file) {
+  const backup = new Database(file, { readonly: true, fileMustExist: true });
   try {
-    db.prepare("VACUUM INTO ?").run(backupPath);
-
-    const backup = new Database(backupPath, {
-      readonly: true,
-      fileMustExist: true,
-    });
-
-    try {
-      const integrity = backup.pragma(
-        "integrity_check", { simple: true }
-      );
-
-      if (
-        integrity !== "ok" ||
-        backup.pragma("foreign_key_check").length > 0
-      ) {
-        throw new Error("Backup verification failed");
-      }
-    } finally {
-      backup.close();
+    if (backup.pragma('integrity_check', { simple: true }) !== 'ok' ||
+        backup.pragma('foreign_key_check').length > 0) {
+      throw new Error('Backup verification failed');
     }
-
-    return {
-      fileName,
-      createdAt,
-      sizeBytes: statSync(backupPath).size,
-    };
-  } catch (error) {
-    rmSync(backupPath, { force: true });
-    throw error;
+  } finally {
+    backup.close();
   }
+}
+
+export function createBackup(db, {
+  kind = 'manual', retention = 14, backupDir = config.backupDir, now = Date.now(),
+} = {}) {
+  if (!['manual', 'auto'].includes(kind) || !Number.isSafeInteger(retention) || retention < 1) {
+    throw new Error('Invalid backup kind or retention');
+  }
+  const dir = prepareBackupDirectory(backupDir);
+  const createdAt = new Date(now).toISOString();
+  const timestamp = createdAt.replace(/[:.]/g, '-');
+  const prefix = kind === 'auto'
+    ? automaticPrefix(db) + businessDate(now, config.businessTimeZone) + '-'
+    : 'manual-';
+  const fileName = `${prefix}${timestamp}-${randomUUID()}.db`;
+  const destination = path.join(dir, fileName);
+  const staging = destination + '.tmp';
+  try {
+    db.prepare('VACUUM INTO ?').run(staging);
+    chmodSync(staging, 0o600);
+    verifySnapshot(staging);
+    renameSync(staging, destination);
+  } finally {
+    rmSync(staging, { force: true });
+  }
+  const result = { fileName, kind, createdAt, sizeBytes: statSync(destination).size };
+  if (kind === 'auto') {
+    for (const oldFile of automaticFiles(dir, automaticPrefix(db)).slice(retention)) {
+      rmSync(path.join(dir, oldFile), { force: true });
+    }
+  }
+  return result;
+}
+
+export function ensureDailyBackup(db, { backupDir = config.backupDir, now = Date.now() } = {}) {
+  const day = businessDate(now, config.businessTimeZone);
+  const prefix = automaticPrefix(db) + day + '-';
+  if (automaticFiles(prepareBackupDirectory(backupDir), prefix).length) return;
+  return createBackup(db, { kind: 'auto', backupDir, now });
+}
+
+export function startDailyBackups(db) {
+  function check() {
+    try {
+      ensureDailyBackup(db);
+    } catch (error) {
+      console.error('Automatic backup failed. Retrying in 15 minutes.', error.message);
+    }
+  }
+  check();
+  return setInterval(check, 15 * 60 * 1000).unref();
 }

@@ -4,9 +4,9 @@ import { MasterDataService,recheckOwner } from '../services/masterDataService.js
 const router=Router({mergeParams:true});
 const service=req=>new MasterDataService(req.app.locals.db,req.scope);
 const guard=[requireAuth,requireRole('owner')];
-const read=[...guard,requireOwnerBooth()],write=[...guard,requireOwnerBooth({write:true})];
+const read=[...guard,requireOwnerBooth()],historical=[...guard,requireOwnerBooth({historical:true})],write=[...guard,requireOwnerBooth({write:true})];
 const recheck=req=>()=>recheckOwner(req.app.locals.db,req.sessionToken,req.scope);
-router.get('/territories',read,(req,res)=>res.json({items:service(req).listTerritories(req.query)}));
+router.get('/territories',historical,(req,res)=>res.json({items:service(req).listTerritories(req.query)}));
 router.post('/territories',write,(req,res)=>res.status(201).json(service(req).createTerritory(req.body)));
 router.patch('/territories/:id',write,(req,res)=>res.json(service(req).updateTerritory(req.params.id,req.body)));
 router.get('/linemen',read,(req,res)=>res.json({items:service(req).listLinemen(req.query)}));

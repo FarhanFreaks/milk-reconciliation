@@ -62,6 +62,11 @@ test('Owner reporting and correction HTTP endpoints enforce tenant, booth and ro
   const dashboard = await request(dashboardPath);
   assert.equal(dashboard.status, 200, JSON.stringify(dashboard.body));
   assert.equal(dashboard.body.summary.allocatedMl, 14825);
+  const report = await request(`${boothPath}/reports/absences?referenceMonth=2026-11`);
+  assert.equal(report.status, 200);
+  assert.deepEqual(Object.keys(report.body).sort(), ['collectionPeriod', 'referenceMonth', 'rows', 'warnings']);
+  assert.deepEqual(Object.keys(report.body.rows[0]).sort(),
+    ['absences', 'completeAbsenceDays', 'customerId', 'customerName', 'partialAbsenceMl', 'territoryName']);
   const csv = await request(`${boothPath}/reports/absences/export?referenceMonth=2026-11`);
   assert.equal(csv.status, 200);
   assert.match(csv.contentType, /text\/csv/);

@@ -11,30 +11,41 @@ function absenceConflict(roundId, customerId) {
 function loadRequirements(db, round) {
   const repository = new CustomerRepository(db, round.workspace_id);
   const eligible = repository.eligibleCustomers(round.territory_id, round.delivery_date);
+  const historyIds = eligible.map(customer => customer.quantity_history_id).filter(Boolean);
+  const packetsByHistory = repository.packetsByHistory(historyIds);
   const requirements = new Map();
   for (const customer of eligible) {
-    const history = repository.quantityAt(customer.id, round.delivery_date);
-    const packets = history ? repository.packets(history.id) : [];
-    if (!history || history.composition_mode !== 'packets' || !packets.length ||
-        packets.reduce((sum, packet) => sum + packet.lineTotalMl, 0) !== history.quantity_ml) {
+    const packets = customer.quantity_history_id ? (packetsByHistory.get(customer.quantity_history_id) ?? []) : [];
+    if (!customer.quantity_history_id || customer.composition_mode !== 'packets' || !packets.length ||
+        packets.reduce((sum, packet) => sum + packet.lineTotalMl, 0) !== customer.quantity_ml) {
       throw rule('PACKET_REQUIREMENT_MISSING', 'An eligible customer has no verified packet requirement.');
     }
-    requirements.set(customer.id, { history, packets });
+    requirements.set(customer.id, { history: { id: customer.quantity_history_id, quantity_ml: customer.quantity_ml }, packets });
   }
 
   return requirements;
 }
 
-function validateSavedAbsences(db, round, roundArgs, requirements) {
+function loadAbsencePacketsMap(db, roundArgs) {
+  const grouped = new Map();
+  const rows = db.prepare(`
+    SELECT * FROM daily_absence_packets WHERE workspace_id = ? AND daily_round_id = ?
+  `).all(...roundArgs);
+  for (const row of rows) {
+    if (!grouped.has(row.customer_id)) grouped.set(row.customer_id, []);
+    grouped.get(row.customer_id).push(row);
+  }
+  return grouped;
+}
+
+function validateSavedAbsences(db, round, roundArgs, requirements, absencePacketsMap) {
   const absences = db.prepare(`
     SELECT * FROM daily_customer_entries WHERE workspace_id = ? AND daily_round_id = ?
   `).all(...roundArgs);
   // Validate existing choices against the proposed new roster before any snapshot writes.
   for (const absence of absences) {
     const requirement = requirements.get(absence.customer_id);
-    const selected = db.prepare(`
-      SELECT * FROM daily_absence_packets WHERE workspace_id = ? AND daily_round_id = ? AND customer_id = ?
-    `).all(...roundArgs, absence.customer_id);
+    const selected = absencePacketsMap.get(absence.customer_id) ?? [];
     if (!requirement || !selected.length) throw absenceConflict(round.id, absence.customer_id);
     for (const packet of selected) {
       const allowed = requirement.packets.find(item => item.presetId === packet.product_preset_id);
@@ -126,10 +137,12 @@ function updateRoundTotals(db, round, roundArgs, allocatedMl, undeliveredMl, tim
   const expected = extra.invalid || extra.total > undeliveredMl ? null : undeliveredMl - extra.total;
   const difference = expected === null || round.actual_return_ml === null ? null : round.actual_return_ml - expected;
   const status = difference === null ? 'pending' : difference === 0 ? 'matched' : 'mismatch';
+  const expectedChanged = round.return_entered === 1 && (expected !== round.expected_return_ml || undeliveredMl !== round.total_undelivered_ml);
+  const recheck = round.return_entered === 1 && (Boolean(round.return_recheck_required) || expectedChanged) ? 1 : 0;
   db.prepare(`UPDATE daily_rounds SET allocated_ml = ?, total_undelivered_ml = ?, extra_sales_ml = ?,
-    expected_return_ml = ?, difference_ml = ?, reconciliation_status = ?, row_version = row_version + 1,
+    expected_return_ml = ?, difference_ml = ?, reconciliation_status = ?, return_recheck_required = ?, row_version = row_version + 1,
     updated_at = ? WHERE workspace_id = ? AND booth_id = ? AND id = ? AND status = 'draft'`)
-    .run(allocatedMl, undeliveredMl, extra.total, expected, difference, status, timestamp, workspaceId, round.booth_id, round.id);
+    .run(allocatedMl, undeliveredMl, extra.total, expected, difference, status, recheck, timestamp, workspaceId, round.booth_id, round.id);
 }
 
 // Rebuild eligible roster from dated history. Never change submitted/reopened rounds.
@@ -145,7 +158,8 @@ export function refreshDraftRoster(db, round, today, timestamp) {
   }
   const roundArgs = [workspaceId, round.id];
   const requirements = loadRequirements(db, round);
-  const absences = validateSavedAbsences(db, round, roundArgs, requirements);
+  const absencePacketsMap = loadAbsencePacketsMap(db, roundArgs);
+  const absences = validateSavedAbsences(db, round, roundArgs, requirements, absencePacketsMap);
   const allocatedMl = syncRoster(db, roundArgs, requirements);
   const undeliveredMl = refreshAbsenceTotals(db, roundArgs, requirements, absences, timestamp);
   updateRoundTotals(db, round, roundArgs, allocatedMl, undeliveredMl, timestamp);

@@ -7,7 +7,7 @@ import { businessDate, dateOnly, positiveId, invalid } from '../utils/authValida
 import { fields, integer, rule } from '../utils/masterValidation.js';
 import { AccessPolicy, forbiddenTerritory, notFound } from './accessPolicy.js';
 import { refreshDraftRoster } from './draftRosterService.js';
-import { RoundPacketService, expectedPackets, totalMl } from './roundPacketService.js';
+import { RoundPacketService, expectedPackets, sameExpectedPackets, totalMl } from './roundPacketService.js';
 
 const editableSections = ['entries', 'extraSaleItems', 'extraSalesNote', 'returnItems', 'returnEntered'];
 const dateError = () => new AppError('DATE_NOT_ALLOWED', 409, 'Only the current business date can be edited.');
@@ -20,7 +20,7 @@ function daysBefore(date, days) {
   return result.toISOString().slice(0, 10);
 }
 
-function publicRound(round, submittedByOwner) {
+function publicRound(round, actors) {
   return {
     id: round.id,
     territoryId: round.territory_id,
@@ -28,7 +28,7 @@ function publicRound(round, submittedByOwner) {
     linemanUserId: round.lineman_user_id,
     createdByUserId: round.created_by_user_id,
     submittedByUserId: round.submitted_by_user_id,
-    submittedByOwner,
+    ...actors,
     status: round.status,
     quantityMode: round.quantity_mode,
     rowVersion: round.row_version,
@@ -38,6 +38,7 @@ function publicRound(round, submittedByOwner) {
     extraSalesNote: round.extra_sales_note,
     expectedReturnMl: round.expected_return_ml,
     returnEntered: Boolean(round.return_entered),
+    returnRecheckRequired: Boolean(round.return_recheck_required),
     actualReturnMl: round.actual_return_ml,
     differenceMl: round.difference_ml,
     reconciliationStatus: round.reconciliation_status,
@@ -110,14 +111,21 @@ export class DailyRoundService {
   }
 
   previewCustomers(territoryId, date) {
-    return this.customers.eligibleCustomers(territoryId, date).map(customer => {
-      const identity = this.customers.customer(customer.id);
-      const history = this.customers.quantityAt(customer.id, date);
-      const packets = history?.composition_mode === 'packets' ? this.customers.packets(history.id) : null;
-      const verified = packets?.length && totalMl(packets) === history.quantity_ml;
-      return { customerId: customer.id, name: identity.name,
-        regularQuantityMl: history?.quantity_ml ?? null,
-        regularPacketItems: verified ? packets : null, entry: null };
+    const rows = this.customers.eligibleCustomers(territoryId, date);
+    const historyIds = rows.map(row => row.quantity_history_id).filter(Boolean);
+    const packetsByHistory = this.customers.packetsByHistory(historyIds);
+    return rows.map(customer => {
+      const packets = customer.composition_mode === 'packets' && customer.quantity_history_id
+        ? (packetsByHistory.get(customer.quantity_history_id) ?? [])
+        : null;
+      const verified = Boolean(packets?.length) && totalMl(packets) === customer.quantity_ml;
+      return {
+        customerId: customer.id,
+        name: customer.name,
+        regularQuantityMl: customer.quantity_ml ?? null,
+        regularPacketItems: verified ? packets : null,
+        entry: null,
+      };
     });
   }
 
@@ -137,6 +145,8 @@ export class DailyRoundService {
   snapshotCustomers(round) {
     const packetMode = round.quantity_mode === 'packets';
     const entries = new Map(this.repository.absences(round).map(entry => [entry.customer_id, entry]));
+    const regularMap = packetMode ? this.repository.allRegularPackets(round) : null;
+    const absenceMap = packetMode ? this.repository.allAbsencePackets(round) : null;
     let roster = this.repository.roster(round);
     if (!packetMode) {
       // Legacy rounds may not contain a complete roster. Do not reconstruct history from today's customers.
@@ -151,17 +161,27 @@ export class DailyRoundService {
         undeliveredMl: absence.undelivered_ml,
         absenceType: absence.absence_type,
         deliveredMl: absence.regular_quantity_ml_snapshot - absence.undelivered_ml,
-        packetItems: packetMode ? this.repository.absencePackets(round, customer.customerId) : null,
+        packetItems: packetMode ? (absenceMap.get(customer.customerId) ?? []) : null,
       } : null;
-      return { ...customer, regularPacketItems: packetMode ? this.repository.regularPackets(round, customer.customerId) : null, entry };
+      return { ...customer, regularPacketItems: packetMode ? (regularMap.get(customer.customerId) ?? []) : null, entry };
     });
   }
 
-  submittedByOwner(round) {
-    if (round.submitted_by_user_id === null) return false;
-    const actor = this.db.prepare('SELECT role FROM users WHERE workspace_id = ? AND id = ?')
-      .get(this.scope.workspaceId, round.submitted_by_user_id);
-    return actor?.role === 'owner';
+  roundActors(round) {
+    const account = this.db.prepare(`
+      SELECT role, display_name
+      FROM users
+      WHERE workspace_id = ? AND id = ?
+        AND (role = 'owner' OR booth_id = ?)
+    `);
+    const assigned = account.get(round.workspace_id, round.lineman_user_id, round.booth_id);
+    const actor = account.get(round.workspace_id, round.submitted_by_user_id, round.booth_id);
+    return {
+      linemanName: assigned?.display_name ?? null,
+      submittedByOwner: actor?.role === 'owner',
+      submittedByName: actor?.role === 'owner' && this.user.role !== 'owner'
+        ? 'Owner' : actor?.display_name ?? null,
+    };
   }
 
   state(round, territory) {
@@ -176,10 +196,13 @@ export class DailyRoundService {
       issues.push(issue('EXTRA_SALE_EXCEEDS_UNDELIVERED', 'Correct extra sales to match the undelivered packet pool.', 'extraSaleItems'));
     }
     if (!round.return_entered) issues.push(issue('RETURN_NOT_ENTERED', 'Record actual returns or explicitly select no return.', 'returnItems'));
+    if (round.return_entered && round.return_recheck_required) {
+      issues.push(issue('RETURN_RECHECK_REQUIRED', 'Expected returns changed. Reconfirm actual returned milk before submitting.', 'returnItems'));
+    }
     const canEdit = packetMode && round.status === 'draft' && round.delivery_date === this.today()
       && territory.active === 1 && this.boothActive() && Boolean(this.assignment(territory.id, round.delivery_date));
     const ownerCanReview = this.user.role === 'owner' && this.boothActive();
-    return { state: round.status, round: publicRound(round, this.submittedByOwner(round)), customers,
+    return { state: round.status, round: publicRound(round, this.roundActors(round)), customers,
       extraSaleItems, expectedPacketItems, returnItems: this.repository.returns(round), issues,
       permissions: { canEdit, canSubmit: canEdit && issues.length === 0,
         canReopen: ownerCanReview && round.status === 'submitted',
@@ -262,16 +285,18 @@ export class DailyRoundService {
     if (submitting) {
       if (expected === null) throw rule('EXTRA_SALE_EXCEEDS_UNDELIVERED', 'Correct extra sales before submitting.');
       if (!proposal.returnEntered) throw rule('RETURN_NOT_ENTERED', 'Enter actual returns before submitting.');
+      if (round.return_recheck_required) throw rule('RETURN_RECHECK_REQUIRED', 'Reconfirm actual returned milk before submitting.');
     }
     const timestamp = this.timestamp();
+    const recheckFlag = submitting ? 0 : Number(Boolean(proposal.returnRecheckRequired));
     const updated = this.db.prepare(`
       UPDATE daily_rounds SET total_undelivered_ml = ?, extra_sales_ml = ?, extra_sales_note = ?,
-        expected_return_ml = ?, return_entered = ?, actual_return_ml = ?, difference_ml = ?,
+        expected_return_ml = ?, return_entered = ?, return_recheck_required = ?, actual_return_ml = ?, difference_ml = ?,
         reconciliation_status = ?, updated_at = ?, row_version = row_version + 1,
         status = ?, submitted_by_user_id = ?, submitted_at = ?
       WHERE workspace_id = ? AND booth_id = ? AND id = ? AND row_version = ? AND status = 'draft'
     `).run(undeliveredMl, extraSalesMl, proposal.note, expectedReturnMl, Number(proposal.returnEntered),
-      actualReturnMl, differenceMl, reconciliationStatus, timestamp, submitting ? 'submitted' : 'draft',
+      recheckFlag, actualReturnMl, differenceMl, reconciliationStatus, timestamp, submitting ? 'submitted' : 'draft',
       submitting ? this.user.id : null, submitting ? timestamp : null,
       this.scope.workspaceId, this.scope.boothId, round.id, round.row_version);
     if (updated.changes !== 1) throw new Error('Concurrent round update.');
@@ -279,10 +304,25 @@ export class DailyRoundService {
 
   save(roundId, body) {
     fields(body, ['rowVersion'], editableSections);
+    if (!editableSections.some(key => Object.hasOwn(body, key))) {
+      throw invalid('Supply at least one round section to save.');
+    }
     return withTransaction(this.db, () => {
       const { round, territory } = this.editableRound(roundId, body.rowVersion);
       const packets = new RoundPacketService(this.db, this.repository, round);
+      const prevEntries = packets.currentEntries();
+      const prevExtra = this.repository.extraSales(round);
+      const prevExpected = expectedPackets(prevEntries, prevExtra);
       const proposal = packets.proposedState(body);
+      const nextExpected = expectedPackets(proposal.entries, proposal.extraSales);
+      const expectedChanged = !sameExpectedPackets(prevExpected, nextExpected)
+        || (prevExpected === null && nextExpected === null && (Object.hasOwn(body, 'entries') || Object.hasOwn(body, 'extraSaleItems'))
+          && JSON.stringify([prevEntries, prevExtra]) !== JSON.stringify([proposal.entries, proposal.extraSales]));
+      const confirmsReturn = Object.hasOwn(body, 'returnItems') || body.returnEntered === true;
+      proposal.returnRecheckRequired = !proposal.returnEntered ? false
+        : confirmsReturn ? false
+        : (Boolean(round.return_recheck_required) || expectedChanged);
+
       // Only explicitly changed sections are replaced; all writes roll back together.
       if (Object.hasOwn(body, 'entries')) packets.replaceAbsences(proposal.entries, this.timestamp());
       if (Object.hasOwn(body, 'extraSaleItems')) packets.replaceExtraSales(proposal.extraSales);
@@ -336,6 +376,7 @@ export class DailyRoundService {
         }
       }
       if (!proposal.returnEntered && proposal.returns.length) throw rule('RETURN_NOT_ENTERED', 'Return state is inconsistent.');
+      if (round.return_recheck_required) throw rule('RETURN_RECHECK_REQUIRED', 'Reconfirm actual returned milk before submitting.');
       this.writeTotals(round, proposal, true);
       return this.state(this.repository.findById(round.id), territory);
     });

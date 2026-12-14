@@ -1,3 +1,4 @@
+import { AppError } from '../utils/errors.js';
 import { OwnerReportRepository } from '../repositories/ownerReportRepository.js';
 import { DailyRoundService } from './dailyRoundService.js';
 import { AccessPolicy, notFound } from './accessPolicy.js';
@@ -5,6 +6,7 @@ import { businessDate, dateOnly, positiveId, invalid } from '../utils/authValida
 import { fields, integer, rule } from '../utils/masterValidation.js';
 import { addDays, monthRange, collectionMapping, collectionForDate } from '../utils/reportDates.js';
 import { config } from '../config/index.js';
+import { runBoothIntegrityChecks } from '../db/integrity.js';
 
 const statuses = ['pending', 'matched', 'mismatch', 'missing', 'draft', 'submitted', 'reopened'];
 const key = (territoryId, date) => `${territoryId}:${date}`;
@@ -14,6 +16,7 @@ function roundRow(round, issues) {
     territoryId: round.territory_id,
     territoryName: round.territory_name,
     linemanName: round.lineman_name,
+    linemanUsername: round.lineman_username,
     submittedByName: round.submitted_by_name,
     submittedByOwner: round.submitted_by_role === 'owner',
     date: round.delivery_date,
@@ -34,6 +37,7 @@ function missingRow(territory, date, assignment, issues) {
   return {
     territoryId: territory.id, territoryName: territory.name,
     linemanName: assignment?.lineman_name ?? null,
+    linemanUsername: assignment?.lineman_username ?? null,
     submittedByName: null, submittedByOwner: false, date,
     roundId: null, displayState: 'missing', allocatedMl: null,
     totalUndeliveredMl: null, extraSalesMl: null, expectedReturnMl: null,
@@ -160,18 +164,27 @@ export class OwnerReportService {
         });
         const row = groups.get(customerId);
         row.absences.push({ ...absence, territoryName });
-        if (full) row.completeAbsenceDays++;
-        else row.partialAbsenceMl += absence.undeliveredMl;
+        if (full) {
+          row.completeAbsenceDays++;
+        } else {
+          row.partialAbsenceMl += absence.undeliveredMl;
+        }
       }
       const rows = [...groups.values()];
       for (const row of rows) row.territoryName = [...new Set(row.absences.map(item => item.territoryName))].join(', ');
+      const booth = this.db.prepare('SELECT id, name FROM booths WHERE workspace_id = ? AND id = ?')
+        .get(this.scope.workspaceId, this.scope.boothId);
       const coverage = this.coverage(start, lastDay, territoryId);
       const warning = row => ({ territoryId: row.territoryId, date: row.date, state: row.displayState });
-      return { ...mapping, rows, warnings: {
+      return { ...mapping, booth: { id: this.scope.boothId, name: booth?.name ?? null }, rows, warnings: {
         unsubmittedDates: coverage.filter(row => ['missing', 'draft'].includes(row.displayState)).map(warning),
         reopenedDates: coverage.filter(row => row.displayState === 'reopened').map(warning),
       } };
     })();
+  }
+
+  integrity() {
+    return runBoothIntegrityChecks(this.db, this.scope, { today: this.today() });
   }
 
   dashboard(query) {
@@ -208,11 +221,23 @@ export class OwnerReportService {
       attention.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
       const reportQuery = query.referenceMonth === undefined ? { collectionStart: defaultMapping.collectionPeriod.start }
         : { referenceMonth: query.referenceMonth };
-      const report = this.absenceReport({ ...reportQuery, ...(territoryId === null ? {} : { territoryId }) });
-      return { date, summary, territories: rows.map(row => ({ ...row, name: row.territoryName })), attention,
-        absenceOverview: { referenceMonth: report.referenceMonth,
+      let absenceOverview = null;
+      let monthlyError = null;
+      try {
+        const report = this.absenceReport({ ...reportQuery, ...(territoryId === null ? {} : { territoryId }) });
+        absenceOverview = { referenceMonth: report.referenceMonth,
           completeAbsenceDays: report.rows.reduce((sum, row) => sum + row.completeAbsenceDays, 0),
-          partialAbsenceMl: report.rows.reduce((sum, row) => sum + row.partialAbsenceMl, 0), customers: report.rows } };
+          partialAbsenceMl: report.rows.reduce((sum, row) => sum + row.partialAbsenceMl, 0), customers: report.rows };
+      } catch (error) {
+        if (!(error instanceof AppError) || error.code === 'VALIDATION_ERROR' || error?.code === 'NOT_FOUND') throw error;
+        monthlyError = {
+          code: error?.details?.rule ?? error?.code ?? 'REPORT_UNAVAILABLE',
+          ...(error?.details?.rule ? { errorCode: error.code, details: error.details } : {}),
+          message: error?.message ?? 'Monthly absence overview is unavailable.',
+        };
+      }
+      return { date, summary, territories: rows.map(row => ({ ...row, name: row.territoryName })), attention,
+        absenceOverview, monthlyError };
     })();
   }
 }
@@ -225,10 +250,13 @@ function csvCell(value) {
 }
 
 export function reportCsv(report) {
-  const columns = ['customerId', 'customerName', 'territoryName', 'completeAbsenceDays', 'fullAbsenceMl', 'partialAbsenceMl', 'totalUndeliveredMl'];
+  const columns = ['boothId', 'boothName', 'customerId', 'customerRef', 'customerName', 'territoryName', 'completeAbsenceDays', 'fullAbsenceMl', 'partialAbsenceMl', 'totalUndeliveredMl'];
+  const boothId = report.booth?.id ?? '';
+  const boothName = report.booth?.name ?? '';
   const lines = report.rows.map(row => {
     const fullAbsenceMl = row.absences.filter(absence => absence.type === 'full').reduce((sum, absence) => sum + absence.undeliveredMl, 0);
-    return [row.customerId, row.customerName, row.territoryName, row.completeAbsenceDays,
+    const customerRef = `CUS-${String(row.customerId).padStart(4, '0')}`;
+    return [boothId, boothName, row.customerId, customerRef, row.customerName, row.territoryName, row.completeAbsenceDays,
       fullAbsenceMl, row.partialAbsenceMl, fullAbsenceMl + row.partialAbsenceMl].map(csvCell).join(',');
   });
   return [columns.join(','), ...lines].join('\r\n') + '\r\n';

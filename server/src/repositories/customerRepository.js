@@ -60,9 +60,30 @@ export class CustomerRepository {
     `).all(this.workspaceId, historyId);
   }
 
+  packetsByHistory(historyIds) {
+    const grouped = new Map();
+    if (!historyIds.length) return grouped;
+    const placeholders = historyIds.map(() => '?').join(',');
+    const rows = this.db.prepare(`
+      SELECT quantity_history_id, product_preset_id AS presetId, product_name_snapshot AS productName,
+        unit_volume_ml AS unitVolumeMl, quantity_count AS quantityCount,
+        unit_volume_ml * quantity_count AS lineTotalMl
+      FROM customer_quantity_packets
+      WHERE workspace_id = ? AND quantity_history_id IN (${placeholders})
+      ORDER BY quantity_history_id, product_preset_id
+    `).all(this.workspaceId, ...historyIds);
+    for (const row of rows) {
+      const { quantity_history_id: id, ...packet } = row;
+      if (!grouped.has(id)) grouped.set(id, []);
+      grouped.get(id).push(packet);
+    }
+    return grouped;
+  }
+
   directory(boothId, date) {
     return this.db.prepare(`
       SELECT c.*, h.territory_id AS applicable_territory_id, t.name AS territory_name,
+        q.id AS quantity_history_id, q.quantity_ml, q.composition_mode,
         EXISTS (SELECT 1 FROM customer_active_periods s
           WHERE s.workspace_id = c.workspace_id AND s.customer_id = c.id
             AND s.active_from <= @date AND (s.active_until IS NULL OR s.active_until >= @date)
@@ -70,6 +91,8 @@ export class CustomerRepository {
       FROM customers c
       JOIN customer_territory_history h ON h.workspace_id = c.workspace_id AND h.customer_id = c.id
       JOIN territories t ON t.workspace_id = h.workspace_id AND t.id = h.territory_id
+      LEFT JOIN customer_quantity_history q ON q.workspace_id = c.workspace_id AND q.customer_id = c.id
+        AND q.effective_from <= @date AND (q.effective_to IS NULL OR q.effective_to >= @date)
       WHERE c.workspace_id = @workspaceId AND t.booth_id = @boothId
         AND h.effective_from <= @date AND (h.effective_to IS NULL OR h.effective_to >= @date)
       ORDER BY c.name COLLATE NOCASE, c.id
@@ -99,8 +122,11 @@ export class CustomerRepository {
   // Called for an authorized round inside the administrative transaction.
   eligibleCustomers(territoryId, date) {
     return this.db.prepare(`
-      SELECT c.id FROM customers c
+      SELECT c.id, c.name, q.id AS quantity_history_id, q.quantity_ml, q.composition_mode
+      FROM customers c
       JOIN customer_territory_history h ON h.workspace_id = c.workspace_id AND h.customer_id = c.id
+      LEFT JOIN customer_quantity_history q ON q.workspace_id = c.workspace_id AND q.customer_id = c.id
+        AND q.effective_from <= @date AND (q.effective_to IS NULL OR q.effective_to >= @date)
       WHERE c.workspace_id = @workspaceId AND h.territory_id = @territoryId
         AND h.effective_from <= @date AND (h.effective_to IS NULL OR h.effective_to >= @date)
         AND EXISTS (SELECT 1 FROM customer_active_periods s

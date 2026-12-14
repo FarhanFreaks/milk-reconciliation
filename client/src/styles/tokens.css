@@ -1,0 +1,100 @@
+:root {
+  color-scheme: light;
+  --motion-press: 120ms;
+  --motion-state: 180ms;
+  --motion-theme: 200ms;
+  --motion-enter: 220ms;
+  --motion-exit: 160ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --dt-brand-ink: 11 42 61;              /* #0B2A3D */
+  --dt-surface: 230 248 255;             /* #E6F8FF Ice Base */
+  --dt-surface-card: 248 253 255;        /* #F8FDFF Working Surface */
+  --dt-surface-secondary: 214 239 248;   /* #D6EFF8 Elevated */
+  --dt-surface-inset: 216 238 246;       /* #D8EEF6 Inset */
+  --dt-surface-nav: 11 42 61;            /* #0B2A3D */
+  --dt-on-surface: 11 42 61;             /* #0B2A3D Text */
+  --dt-on-surface-muted: 66 101 119;     /* #426577 Text Muted */
+  --dt-heading-ink: 11 42 61;            /* #0B2A3D */
+  --dt-primary: 16 78 111;               /* #104E6F Primary Action */
+  --dt-on-primary: 255 255 255;          /* #FFFFFF */
+  --dt-primary-hover: 11 42 61;          /* #0B2A3D */
+  --dt-primary-container: 214 239 248;   /* #D6EFF8 */
+  --dt-on-primary-container: 11 42 61;   /* #0B2A3D */
+  --dt-soft-border: 195 223 234;         /* #C3DFEA Border */
+  --dt-strong-outline: 87 125 144;       /* #577D90 Strong Outline */
+  --dt-selection: 169 228 247;           /* #A9E4F7 Crystal Selection */
+  --dt-on-selection: 11 42 61;           /* #0B2A3D */
+  --dt-focus: 16 78 111;                 /* #104E6F */
+
+  --dt-success: 15 71 45;                /* #0F472D */
+  --dt-on-success: 255 255 255;
+  --dt-success-container: 227 245 236;   /* #E3F5EC */
+  --dt-on-success-container: 15 71 45;
+
+  --dt-warning: 92 54 0;                 /* #5C3600 */
+  --dt-on-warning: 255 255 255;
+  --dt-warning-container: 255 243 219;   /* #FFF3DB */
+  --dt-on-warning-container: 92 54 0;
+
+  --dt-error: 147 0 10;                  /* #93000A */
+  --dt-on-error: 255 255 255;
+  --dt-error-container: 255 218 214;     /* #FFDAD6 */
+  --dt-on-error-container: 147 0 10;
+
+  --dt-info: 0 53 70;                    /* #003546 */
+  --dt-on-info: 255 255 255;
+  --dt-info-container: 224 244 255;      /* #E0F4FF */
+  --dt-on-info-container: 0 53 70;
+
+  /* UX-03 Three-Layer Depth (Light) */
+  --dt-depth-raised: 0 12px 28px -12px rgb(11 42 61 / 0.18), 0 2px 5px rgb(11 42 61 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.72);
+  --dt-depth-surface: 0 8px 24px -12px rgb(11 42 61 / 0.14), 0 1px 3px rgb(11 42 61 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.85);
+}
+
+html.dark {
+  color-scheme: dark;
+  --dt-brand-ink: 11 42 61;              /* #0B2A3D */
+  --dt-surface: 8 30 44;                 /* #081E2C Midnight Base */
+  --dt-surface-card: 16 52 71;           /* #103447 Work Surface */
+  --dt-surface-secondary: 23 66 88;      /* #174258 Elevated */
+  --dt-surface-inset: 11 41 59;          /* #0B293B Inset */
+  --dt-surface-nav: 11 42 61;            /* #0B2A3D */
+  --dt-on-surface: 230 248 255;          /* #E6F8FF Text */
+  --dt-on-surface-muted: 169 200 215;    /* #A9C8D7 Text Muted */
+  --dt-heading-ink: 230 248 255;         /* #E6F8FF */
+  --dt-primary: 77 182 214;              /* #4DB6D6 Crystal Primary */
+  --dt-on-primary: 11 42 61;             /* #0B2A3D */
+  --dt-primary-hover: 169 228 247;       /* #A9E4F7 */
+  --dt-primary-container: 23 66 88;      /* #174258 */
+  --dt-on-primary-container: 230 248 255;
+  --dt-soft-border: 49 83 101;           /* #315365 Border */
+  --dt-strong-outline: 130 170 188;      /* #82AABC Strong Outline */
+  --dt-selection: 169 228 247;           /* #A9E4F7 */
+  --dt-on-selection: 11 42 61;           /* #0B2A3D */
+  --dt-focus: 77 182 214;                /* #4DB6D6 */
+
+  --dt-success: 167 243 208;             /* #A7F3D0 */
+  --dt-on-success: 9 41 27;
+  --dt-success-container: 19 56 41;      /* #133829 */
+  --dt-on-success-container: 167 243 208;
+
+  --dt-warning: 253 230 138;             /* #FDE68A */
+  --dt-on-warning: 46 28 0;
+  --dt-warning-container: 59 40 13;      /* #3B280D */
+  --dt-on-warning-container: 253 230 138;
+
+  --dt-error: 254 202 202;               /* #FECACA */
+  --dt-on-error: 69 10 10;
+  --dt-error-container: 66 23 27;        /* #42171B */
+  --dt-on-error-container: 254 202 202;
+
+  --dt-info: 186 230 253;                /* #BAE6FD */
+  --dt-on-info: 8 47 73;
+  --dt-info-container: 21 46 61;         /* #152E3D */
+  --dt-on-info-container: 186 230 253;
+
+  /* UX-03 Three-Layer Depth (Dark) */
+  --dt-depth-raised: 0 12px 28px -12px rgb(0 0 0 / 0.45), 0 2px 5px rgb(0 0 0 / 0.28), inset 0 1px 0 rgb(169 228 247 / 0.16);
+  --dt-depth-surface: 0 10px 26px -12px rgb(0 0 0 / 0.36), 0 2px 5px rgb(0 0 0 / 0.22), inset 0 1px 0 rgb(169 228 247 / 0.10);
+}
