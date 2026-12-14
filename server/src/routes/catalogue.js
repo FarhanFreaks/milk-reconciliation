@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import { requireAuth,requireRole } from '../middleware/auth.js';
+import { CatalogueService } from '../services/catalogueService.js';
+const service=req=>new CatalogueService(req.app.locals.db,req.user);
+export const ownerCatalogue=Router();
+const owner=[requireAuth,requireRole('owner')];
+ownerCatalogue.get('/',owner,(req,res)=>res.json({items:service(req).list(req.query)}));
+ownerCatalogue.post('/',owner,(req,res)=>res.status(201).json(service(req).create(req.body)));
+ownerCatalogue.patch('/:id',owner,(req,res)=>res.json(service(req).update(req.params.id,req.body)));
+export const linemanCatalogue=Router();
+linemanCatalogue.get('/',requireAuth,requireRole('lineman'),(req,res)=>res.json({items:service(req).list(req.query)}));

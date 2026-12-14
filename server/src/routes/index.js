@@ -1,23 +1,20 @@
-
-import { Router } from "express";
-import { AppError } from "../utils/errors.js";
-
-const router = Router();
-
-// API-037: Public health endpoint
-router.get("/system/health", (_req, res) => {
-  res.json({ status: "ok" });
-});
-
-// Unknown API routes
-router.use((_req, _res, next) => {
-  next(
-    new AppError(
-      "NOT_FOUND",
-      404,
-      "API endpoint not found."
-    )
-  );
-});
-
+import { Router } from 'express';
+import { AppError } from '../utils/errors.js';
+import authRouter from './auth.js';
+import workspaceRouter from './workspace.js';
+import masterDataRouter from './masterData.js';
+import customerRouter from "./customers.js";
+import { ownerCatalogue,linemanCatalogue } from './catalogue.js';
+import { sameOrigin,rejectScopeOverrides } from '../middleware/origin.js';
+const router=Router();
+router.get('/system/health',(_req,res)=>res.json({status:'ok'}));
+router.use(sameOrigin,rejectScopeOverrides);
+router.use('/auth',authRouter);
+router.use('/workspace',workspaceRouter);
+router.use('/booths/:boothId',masterDataRouter);
+router.use("/booths/:boothId", customerRouter);
+router.use('/workspace/return-presets',ownerCatalogue);
+router.use('/return-presets',linemanCatalogue);
+// Future round routes mount HERE, before the 404 handler.
+router.use((_req,_res,next)=>next(new AppError('NOT_FOUND',404,'API endpoint not found.')));
 export default router;
